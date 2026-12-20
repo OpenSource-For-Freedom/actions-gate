@@ -1,0 +1,30 @@
+# Dependency review for pull requests.
+# Copy to .github/workflows/ in your repo.
+# Blocks a PR that adds a dependency with a known high or critical vulnerability.
+# Needs the dependency graph turned on (Settings > Code security).
+
+name: dependency-review
+
+on:
+  pull_request:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Review new dependencies
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
