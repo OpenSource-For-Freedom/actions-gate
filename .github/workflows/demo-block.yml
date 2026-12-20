@@ -1,0 +1,57 @@
+# Demo: watch the gate stop a build.
+#
+# Runs the same build steps as templates/node.yml against a lockfile
+# that has a known malicious npm package (npm-ot-test 2.0.0, MAL-2025-6643).
+# This run is supposed to fail at "Block known malicious packages".
+# setup-node and npm ci never run, so nothing is installed.
+#
+# Manual only: Actions tab > demo-block > Run workflow.
+
+name: demo-block
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Malware gate and build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The fixture is stored under another name so GitHub's dependency graph
+      # and OSV-Scanner don't flag this repo. Put it where a real project has it.
+      - name: Set up demo project with a malicious dependency
+        run: |
+          set -euo pipefail
+          cp tests/fixtures/malicious/npm.lock.json package-lock.json
+          cat package-lock.json
+
+      - name: Block known malicious packages (OSV)
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/osv-gate.py package-lock.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install (no dependency install scripts)
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
