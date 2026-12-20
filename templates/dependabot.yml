@@ -1,0 +1,34 @@
+# Keeps pinned action SHAs and dependencies current.
+# Copy to .github/dependabot.yml in your repo. Remove the ecosystems you don't use.
+# cooldown waits a few days before suggesting a new release,
+# so a hijacked release has time to get caught before it reaches you.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

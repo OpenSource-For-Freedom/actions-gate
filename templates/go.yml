@@ -1,0 +1,115 @@
+# Go build with workflow audit, OSV-Scanner and malware gate.
+#
+# Copy to .github/workflows/ in your repo.
+# Also copy .github/scripts/osv-gate.py from actions-gate.
+# Change "main" below if your default branch has another name.
+#
+# Order: zizmor, then OSV-Scanner, then the OSV malware gate, then install.
+# Nothing installs until every check before it passes.
+#
+# OSV-Scanner jobs use Google's reusable workflows as documented at
+# https://google.github.io/osv-scanner/github-action/ (Apache-2.0)
+
+name: go
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+    branches: [main]
+  schedule:
+    - cron: "30 12 * * 1"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+
+  # Full scan on push and on the weekly schedule. Fails on any known vulnerability.
+  osv-scan:
+    name: OSV-Scanner (full)
+    if: github.event_name == 'push' || github.event_name == 'schedule'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    permissions:
+      actions: read # needed by the SARIF upload
+      security-events: write # upload results to Security > Code scanning
+      contents: read # read the repo to scan it
+    # Private repo without GitHub Advanced Security? Uncomment:
+    # with:
+    #   upload-sarif: false
+
+  # PR scan. Fails only on vulnerabilities the PR adds.
+  osv-scan-pr:
+    name: OSV-Scanner (PR)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    permissions:
+      actions: read # needed by the SARIF upload
+      security-events: write # upload results to Security > Code scanning
+      contents: read # read the repo to scan it
+    # Private repo without GitHub Advanced Security? Uncomment:
+    # with:
+    #   upload-sarif: false
+
+  build:
+    name: Malware gate and build
+    needs: [zizmor, osv-scan, osv-scan-pr]
+    if: >-
+      !cancelled()
+      && github.event_name != 'schedule'
+      && needs.zizmor.result == 'success'
+      && (needs.osv-scan.result == 'success' || needs.osv-scan-pr.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Block known malicious packages (OSV)
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/osv-gate.py go.sum
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Verify module checksums
+        run: |
+          set -euo pipefail
+          go mod verify
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          go build ./...
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          go test ./...

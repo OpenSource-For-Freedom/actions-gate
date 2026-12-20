@@ -1,0 +1,131 @@
+name: ci
+
+on:
+  push:
+    branches: [Primary]
+  pull_request:
+  schedule:
+    # Weekly run against the live OSV API, so we know the gate still works.
+    - cron: "30 12 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: Audit workflows and templates (zizmor)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: >-
+            .
+            templates/node.yml
+            templates/python.yml
+            templates/go.yml
+            templates/dependency-review.yml
+            templates/dependabot.yml
+          persona: pedantic
+          strict-collection: true
+          advanced-security: false
+
+  # Google's OSV-Scanner reusable workflow, same pin as the templates.
+  # https://google.github.io/osv-scanner/github-action/
+  # This repo has no real lockfiles, so it allows none.
+  osv-scan:
+    name: OSV-Scanner (full)
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    permissions:
+      actions: read # needed by the SARIF upload
+      security-events: write # upload results to Security > Code scanning
+      contents: read # read the repo to scan it
+    with:
+      scan-args: |-
+        --recursive
+        --allow-no-lockfiles
+        ./
+
+  unit:
+    name: Unit tests (offline)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -v
+
+  live:
+    name: Live test against OSV
+    needs: unit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Known bad lockfiles must fail, clean ones must pass
+        run: |
+          set -euo pipefail
+          bash tests/live.sh
+
+  # Uses every action the templates use, so Dependabot keeps them all current.
+  # tests/test_pins.py then fails until the templates match the new pins.
+  toolchains:
+    name: Template actions resolve and run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Show versions
+        run: |
+          set -euo pipefail
+          node --version
+          python --version
+          go version
+
+  dependency-review:
+    name: Review new dependencies
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
