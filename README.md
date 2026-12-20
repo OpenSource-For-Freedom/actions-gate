@@ -49,6 +49,14 @@ python3 .github/scripts/osv-gate.py package-lock.json
 
 Exit `0` is clean, `1` is malicious package found, `2` means the check couldn't run. Both `1` and `2` stop the build.
 
+## See it block
+
+Actions tab > **demo-block** > **Run workflow**.
+
+It runs the Node build steps against a lockfile with a known malicious npm package. The run fails at "Block known malicious packages" with the package name and `MAL-` ID in the log. setup-node and `npm ci` never run.
+
+That red run is the gate working.
+
 ## Docs
 
 - [OSV-Scanner](docs/osv-scanner.md): how the Google workflows are wired in
