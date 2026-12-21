@@ -1,6 +1,7 @@
 # actions-gate
 
-Open source actions gate using OSV and zizmor. Stop blaming cost for why you can't protect your supply chain.
+Open source actions gate using OSV and zizmor. 
+## Stop blaming cost for why you can't protect your supply chain.
 
 Copy-paste GitHub Actions templates that check your workflows, scan your dependencies, and stop a build before a known malicious package gets installed.
 
