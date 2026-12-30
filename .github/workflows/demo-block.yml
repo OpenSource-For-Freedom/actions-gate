@@ -29,6 +29,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Legion Runner (egress audit + eBPF)
+        uses: Wraith-security/Legion_runner@74ff7b727c48df1f663a9a9eab9f1255ce2db870 # v1.3.0
+        with:
+          egress-policy: audit
+          ebpf: auto
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

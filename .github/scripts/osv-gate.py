@@ -6,6 +6,11 @@ any of them has a MAL- advisory (OpenSSF malicious packages feed).
 
 Usage:
     python3 osv-gate.py LOCKFILE [LOCKFILE ...]
+    python3 osv-gate.py --scanner-results RESULTS.json
+
+The second form reads OSV-Scanner's JSON output (--format=json) and blocks
+on MAL- the same way. Use it for lockfiles this script can't read itself
+(Gradle, Cargo, yarn, pnpm, poetry, uv and more).
 
 Supported files:
     package-lock.json   npm (lockfileVersion 2 or 3)
@@ -196,7 +201,51 @@ def safe(text):
     return re.sub(r"[^\x20-\x7e]", "?", text).replace("::", ": :")
 
 
+def check_scanner_results(path):
+    """Read OSV-Scanner JSON. Return exit code like main()."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        print("::error::OSV-Scanner wrote no results. The scan did not finish. Build stopped.")
+        return 2
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        print(f"::error::OSV-Scanner results are not valid JSON ({e}). Build stopped.")
+        return 2
+    malicious, advisories, packages = [], 0, 0
+    for result in data.get("results") or []:
+        source = safe(str((result.get("source") or {}).get("path", "?")))
+        for entry in result.get("packages") or []:
+            packages += 1
+            pkg = entry.get("package") or {}
+            vulns = entry.get("vulnerabilities") or []
+            ids = set()
+            for v in vulns:
+                ids.add(str(v.get("id", "")))
+                ids.update(str(a) for a in v.get("aliases") or [])
+            mal = sorted(i for i in ids if i.startswith("MAL-"))
+            name = safe(f"{pkg.get('ecosystem', '?')} {pkg.get('name', '?')}@{pkg.get('version', '?')}")
+            if mal:
+                malicious.append(f"  {name}  {', '.join(mal)}  ({source})")
+            elif vulns:
+                advisories += 1
+                print(f"advisory: {name}  {', '.join(sorted(safe(i) for i in ids if i))}")
+    print(f"OSV-Scanner reported on {packages} packages with advisories.")
+    if advisories:
+        print(f"{advisories} packages have advisories that are not malware.")
+        print("Those don't stop the build here. Handle them with your normal patching.")
+    if malicious:
+        print("::error::Known malicious package found by OSV-Scanner. Build stopped.")
+        print("\n".join(malicious))
+        print("Remove the package. Treat any machine that installed it as compromised.")
+        return 1
+    print("No known malicious packages.")
+    return 0
+
+
 def main(argv):
+    if len(argv) == 2 and argv[0] == "--scanner-results":
+        return check_scanner_results(argv[1])
     if not argv:
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -235,7 +284,7 @@ def main(argv):
     if malicious:
         print("::error::Known malicious package in lockfile. Build stopped.")
         print("\n".join(malicious))
-        print("Remove the package, rotate any secrets on machines that installed it.")
+        print("Remove the package. Treat any machine that installed it as compromised.")
         return 1
 
     print("No known malicious packages.")
